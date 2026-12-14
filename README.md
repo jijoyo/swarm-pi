@@ -25,6 +25,13 @@ Idempotente. Respalda tu `settings.json` antes de registrar la extensión. No to
 2. **Arranca el empujón ANTES de depositar la primera tarea** a un buzón recién creado (si no, la toma como base y no la empuja — comportamiento por diseño anti-backlog). Deposita la tarea en `.swarm/inbox/<sesion>.jsonl`: el agente la toma, trabaja y deja acta en `.swarm/entregados/`.
 3. Segundo mensaje inmediato: el pie de la sesión muestra reuso ~99% (sin releída).
 
+## Huequitos ya pisados (detalles que cuestan horas si no los sabes)
+
+- **El slot se libera cuando el turno se asienta, no a mano.** Si una sesión Pi espera *en primer plano* el resultado de otra sesión Pi hija, se empata consigo misma: ella retiene el slot (late cada 30 s) y la hija queda en fila hasta 10 minutos. Regla: quien delega deposita en el buzón y asienta su turno; el mensajero —un proceso externo, no un Pi— despierta al siguiente. Para lanzar Pi hijos (pruebas, scripts), usa un proceso desprendido (`setsid`/`nohup`) o un supervisor que no sea un turno Pi.
+- **El modelo no aprende entre sesiones.** Que delegue bien no es conciencia permanente: es la instrucción escrita en la tarea de *ese* turno. Repite las reglas de operación en cada sobre; la extensión impone la fila y avisa en pantalla, pero no puede impedir que un agente improvise un hijo en primer plano fuera del buzón.
+- **Un pane es solo una terminal; la identidad es el archivo de sesión + el cwd.** Recrear un trabajador = respawn con ruta absoluta de `pi`, su sesión exacta y su carpeta de rol. Los títulos y el índice del pane son cosmética.
+- **El servidor tmux nacido de systemd no hereda tu PATH ni tu DISPLAY.** Panes nuevos sin `pi` en PATH (error 127) o sin poder leer el portapapeles. Fíjalo en tu `tmux.conf` con `set-environment -g PATH ...` y `set-environment -g DISPLAY ...`, y usa rutas absolutas en los scripts de arranque.
+
 ## Qué NO trae
 - El motor (ni binarios de modelos): es tuyo, se declara como requisito.
 - Soporte garantizado: esto se entrega tal cual; la instalación acompañada se contrata aparte.
