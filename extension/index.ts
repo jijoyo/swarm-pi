@@ -56,6 +56,7 @@ export type AmbitoV4 = {
   now?: () => number;
   notify?: (msg: string, nivel?: string) => void;  // una línea visible (§7)
   esperaFilaMs?: number;   // cuánto esperar en fila (§3); default ESPERA_FILA_MS
+  avisoEfimeroMs?: number; // ttl del aviso info en el pie (§7); default 30_000; 0 = nunca se esfuma
 };
 
 export function ambitoRealV4(): AmbitoV4 {
@@ -673,16 +674,29 @@ export function crearNucleoV4(a: AmbitoV4) {
 // ---------- Envoltura real de Pi ----------
 export default function kvAutoV4(pi: any, ambitoInyectado?: AmbitoV4): void {
   // S35 (avisos visibles en el pane): la ui del último evento lleva el aviso
-  // a pantalla — notify temporal + setStatus fijo en el pie hasta el
-  // siguiente aviso. Decoración de ventana: no entra a la conversación ni al bin.
+  // a pantalla — notify temporal + setStatus en el pie. Los avisos INFO se
+  // esfuman solos al ttl (default 30 s) si nadie los reemplaza: una nota
+  // vieja en el pie se lee como pendiente/error aunque ya esté saldada.
+  // warning/error persisten hasta el siguiente aviso (esos sí se miran).
+  // Decoración de ventana: no entra a la conversación ni al bin.
   let uiActual: any = null;
+  let avisoTimer: any = null;
   const capturaUi = (ctx: any) => { if (ctx?.ui) uiActual = ctx.ui; };
+  const AVISO_TTL_MS = (ambitoInyectado as any)?.avisoEfimeroMs ?? 30_000;
   const nucleo = crearNucleoV4({
     ...(ambitoInyectado ?? ambitoRealV4()),
     notify: (m: string, nivel = "info") => {
       try { pi.events?.emit?.("kv", m); } catch {}
       try { uiActual?.notify?.(m, nivel === "warning" || nivel === "error" ? nivel : "info"); } catch {}
       try { uiActual?.setStatus?.("kv", m); } catch {}
+      if (avisoTimer) { clearTimeout(avisoTimer); avisoTimer = null; }
+      if (nivel === "info" && AVISO_TTL_MS > 0) {
+        avisoTimer = setTimeout(() => {
+          avisoTimer = null;
+          try { uiActual?.setStatus?.("kv", undefined); } catch {}
+        }, AVISO_TTL_MS);
+        avisoTimer.unref?.();
+      }
     },
   });
   const sessFile = (ctx: any) => String(ctx?.sessionManager?.getSessionFile?.() ?? ctx?.sessionManager?.sessionFile ?? "");
