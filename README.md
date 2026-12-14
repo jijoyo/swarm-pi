@@ -32,3 +32,15 @@ Idempotente. Respalda tu `settings.json` antes de registrar la extensión. No to
 
 ## Intento declarado
 Que nadie con hardware limitado tenga que batallar el peaje entre rotaciones porque no tiene el entorno adecuado. Si las grandes plataformas lo vuelven común mañana, bueno: alguien empezó en 2026.
+
+## Want it ready-made?
+
+The code in this repo is free (BSL) — take it and run it yourself.
+
+If you would rather have the whole system already assembled (batuta + panes + prompts), with installation guidance and support from the author, the curated skill is on Agensi: https://agensi.io/skills/local-pi-agent-team-without-re-read-tolls ($14.99, v1 = Pi only; the OpenCode adapter, when validated, comes as a free update for v1 buyers).
+
+## What's free / what's paid
+
+- **Free here:** Block 1 code — Pi extension (hard porter), mailbox, pusher, monitor, panel.
+- **Paid (Agensi skill):** the curated ready-to-run system, installation guidance, support, and updates.
+- **Roadmap (no date promised):** OpenCode adapter — included free for v1 buyers when validated; new buyers will see the updated price then.
