@@ -217,7 +217,20 @@ export function crearNucleoV4(a: AmbitoV4) {
   }
 
   // ---------- Motor (POST con filename = BASENAME; ruta completa da HTTP 400) ----------
+  // Adaptadores de motor (S41, spike 2026-12-13): el cuerpo (portero, slot,
+  // buzon, ficha) es agnostico; esto es lo unico que habla el dialecto del motor.
+  // KV_ENGINE=strata (default, probado en produccion) | llamacpp (spike calca:
+  // POST /slots/0?action=save|restore {filename} -> n_saved/n_restored; el
+  // servidor exige --slot-save-path y rechaza filenames con traversal).
   async function motor(action: "restore" | "save", filename: string) {
+    if ((process.env.KV_ENGINE || "strata") === "llamacpp") {
+      const r = await doFetch(`${a.strata}/slots/0?action=${action}`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ filename }),
+      });
+      if (!r.ok) { const e: any = new Error(`motor_${action}_http_${r.status}`); e.httpStatus = r.status; throw e; }
+      return (await r.json()) as { n_restored?: number; n_saved?: number; error?: string };
+    }
     const r = await doFetch(`${a.strata}/slots/0?action=${action}`, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ model: ctx.modelo, filename }),
@@ -229,7 +242,12 @@ export function crearNucleoV4(a: AmbitoV4) {
     try {
       const mj: any = await (await doFetch(`${a.strata}/v1/models`, { signal: AbortSignal.timeout(5000) })).json();
       const loaded = (mj.data || []).find((x: any) => { const v = (x.status || {}).value; return v === undefined || v === null || v === "loaded"; });
-      return loaded?.id || a.modelo || "";
+      const idRaw = loaded?.id || a.modelo || "";
+      // llama.cpp identifica el modelo por ruta de archivo; para nombres de bin
+      // se normaliza a un slug seguro (sin diagonales ni caracteres raros).
+      return (process.env.KV_ENGINE || "strata") === "llamacpp"
+        ? idRaw.replace(/^.*\//, "").replace(/[^a-zA-Z0-9._-]/g, "-")
+        : idRaw;
     } catch { return a.modelo || ""; }
   }
 
@@ -480,7 +498,15 @@ export function crearNucleoV4(a: AmbitoV4) {
       if (r) guardaRegistro({ ...r, bin_id: acta.bin_id || "" });
       asiento({ tipo: "restore", sesion: ctx.sesionId, resultado: "montado", n_restored: n, bin: binNombre, epoch });
       return saleBien();
-    } catch (e) {
+    } catch (e: any) {
+      if (e?.httpStatus === 400) {
+        // El motor rechazo el bin (invalido o de otro formato): frio + re-ligado
+        // visible, jamas detener el mensaje por un bin que no calza.
+        ctx.pasoPortero = true;
+        avisaUnaLinea(`sin_foto, re-ligado a ${binNombre} (el motor rechazo el bin, HTTP 400); corro frio y al salir hago foto nueva.`);
+        asiento({ tipo: "restore", sesion: ctx.sesionId, resultado: "omitido", motivo: "motor_rechazo_bin", bin: binNombre, epoch });
+        return saleBien();
+      }
       liberaCandado(); sueltaSlotRegistro();
       avisaUnaLinea(`El motor no respondió al montar (${String(e).slice(0, 80)}); tu mensaje queda afuera.`, "warning");
       asiento({ tipo: "restore", sesion: ctx.sesionId, resultado: "fallido", motivo: String(e), epoch });
