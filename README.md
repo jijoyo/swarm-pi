@@ -31,6 +31,7 @@ Idempotente. Respalda tu `settings.json` antes de registrar la extensión. No to
 - **El modelo no aprende entre sesiones.** Que delegue bien no es conciencia permanente: es la instrucción escrita en la tarea de *ese* turno. Repite las reglas de operación en cada sobre; la extensión impone la fila y avisa en pantalla, pero no puede impedir que un agente improvise un hijo en primer plano fuera del buzón.
 - **Un pane es solo una terminal; la identidad es el archivo de sesión + el cwd.** Recrear un trabajador = respawn con ruta absoluta de `pi`, su sesión exacta y su carpeta de rol. Los títulos y el índice del pane son cosmética.
 - **El servidor tmux nacido de systemd no hereda tu PATH ni tu DISPLAY.** Panes nuevos sin `pi` en PATH (error 127) o sin poder leer el portapapeles. Fíjalo en tu `tmux.conf` con `set-environment -g PATH ...` y `set-environment -g DISPLAY ...`, y usa rutas absolutas en los scripts de arranque.
+- **El mensajero no se traga errores en silencio.** Si un sobre llega malformado, el empujón repara solo lo mecánico (el destino, deducido del buzón), jamás adivina el payload, y devuelve el sobre al emisor **una sola vez** con la plantilla correcta. Un candado singleton impide que dos mensajeros compartan el mismo cursor. Y append-only: las correcciones se apendizan como líneas nuevas, nunca editando en sitio (el mensajero lleva índice por conteo de líneas y no relee lo reemplazado).
 
 ## Qué NO trae
 - El motor (ni binarios de modelos): es tuyo, se declara como requisito.

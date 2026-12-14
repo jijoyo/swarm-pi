@@ -15,6 +15,11 @@
 //    línea NO se consume: se reintenta en la siguiente vuelta.
 //  - Si no hay pane mapeado o la llave ya tiene acta, esa línea se consume
 //    sin empujar (ya entregada o indirigible), para no atorarse ahí.
+//    v1 msg32 (dictamen Meta 2026-12-14): NINGUNA rama consume en silencio.
+//    Falta de destino se auto-repara desde el nombre del buzón (mecánico);
+//    id/payload/regreso jamás se adivinan: línea irreparable se loguea y se
+//    DEVUELVE al emisor (batuta) como tarea encolada, un intento por clave.
+//    Candado singleton: una segunda instancia sobre la misma casa no arranca.
 //
 // La primera vez que ve un archivo lo toma como base (no empuja backlog):
 // los buzones de prueba se pre-crean vacíos antes de arrancarlo.
@@ -34,6 +39,34 @@ export function crearEmpujon(opciones) {
   const pEntregados = path.join(CASA, "entregados");
   const pRegistro = path.join(CASA, "slot-dueno.json");
   const pCursor = path.join(CASA, "empujon-cursor.json"); // cursor durable de actas procesadas (vía B)
+  const pLockEmpujon = path.join(CASA, "empujon.lock"); // singleton por casa (msg32): dos mensajeros, un cursor = corrupción
+  function pidVivoL(pid) { if (!pid || pid <= 0) return false; try { process.kill(pid, 0); return true; } catch { return false; } }
+  function tomaLockSingleton() {
+    for (let intento = 0; intento < 2; intento++) {
+      try {
+        const fd = fs.openSync(pLockEmpujon, "wx");
+        try { fs.writeFileSync(fd, `${process.pid}:${Date.now()}\n`); } finally { fs.closeSync(fd); }
+        return true;
+      } catch (e) {
+        if (e.code !== "EEXIST") throw e;
+        let pidOld = 0;
+        try { pidOld = Number(String(fs.readFileSync(pLockEmpujon, "utf8")).trim().split(":")[0]); } catch {}
+        if (pidOld && pidOld !== process.pid && pidVivoL(pidOld)) {
+          console.log(`LOCK ocupado pid ${pidOld}: ya hay mensajero residente en esta casa, no arranco (pid ${process.pid})`);
+          return false;
+        }
+        try { fs.unlinkSync(pLockEmpujon); } catch {} // cadáver: se toma
+      }
+    }
+    return false;
+  }
+  function liberaLockSingleton() {
+    try {
+      const raw = String(fs.readFileSync(pLockEmpujon, "utf8")).trim();
+      if (Number(raw.split(":")[0]) === process.pid) fs.unlinkSync(pLockEmpujon);
+    } catch {}
+  }
+  const lockOk = tomaLockSingleton();
   const vistos = new Map(); // archivo -> lineas ya consumidas (empujadas o cerradas)
   const pushes = [];
   let enCurso = null; // {clave, pane, desde}
@@ -59,6 +92,7 @@ export function crearEmpujon(opciones) {
   }
   const VUELO_MAX_MS = opciones.vueloMaxMs ?? VUELO_MAX_MS_DEF;
   const empujadas = new Map(); // clave -> {idTarea, idMensaje} de vuelos que ESTA instancia empujó
+  const devolucionesEmitidas = new Set(); // claves ya devueltas por ESTA instancia (anti-loop msg32)
   const wakesEmitidos = new Set();
   function sintetizaWake(clave, metaReg) {
     if (!BATUTA || clave.startsWith("wake:")) return false; // un wake nunca despierta otro wake
@@ -123,6 +157,38 @@ export function crearEmpujon(opciones) {
       return; // batuta con pendiente sin consumir o fallo de append: reintentar la siguiente vuelta sin avanzar
     }
   }
+  // Devolución al emisor (msg32): sobre irreparable NO se empuja ni se traga en
+  // silencio — se encola como tarea siguiente a la batuta con la plantilla, UN
+  // intento por clave (marca en el sobre + escaneo persistente del buzón).
+  function emiteDevolucion(ctx) {
+    if (!BATUTA) return false;
+    const origClave = String(ctx.sobre.clave_idempotencia || `${ctx.sobre.id_tarea || "sin-id"}:${ctx.archivo}#${ctx.numLinea}`);
+    if (devolucionesEmitidas.has(origClave)) { console.log(`DEVUELVE-OMITE ya devuelto ${origClave}`); return false; }
+    const pB = path.join(pInbox, `${BATUTA}.jsonl`);
+    try {
+      const ya = fs.readFileSync(pB, "utf8").split("\n").filter(Boolean).some((l) => { try { return JSON.parse(l).devuelve_clave === origClave; } catch { return false; } });
+      if (ya) { devolucionesEmitidas.add(origClave); console.log(`DEVUELVE-OMITE ya devuelto ${origClave}`); return false; }
+    } catch {}
+    const plantilla = `{"id_tarea":"<id>","id_mensaje":"m1","origen":"batuta-sola","destino":"<sesion>.jsonl","regreso_a":"<sesion>.jsonl","payload":"<instrucciones>","clave_idempotencia":"<id>:m1:<sesion>.jsonl","ts":"<epoch-ms>"}`;
+    const rec = {
+      id_tarea: `devolucion-${ctx.sobre.id_tarea || "sin-id"}`,
+      id_mensaje: "m1",
+      origen: "empujon",
+      destino: `${BATUTA}.jsonl`,
+      regreso_a: `${BATUTA}.jsonl`,
+      tipo: "tarea",
+      es_devolucion: true,
+      intento: 1,
+      devuelve_clave: origClave,
+      clave_idempotencia: `devolucion:${origClave}`,
+      payload: `DEVOLUCION: tu sobre ${origClave} venia malformado y NO se entrego. Faltantes: ${ctx.faltantes.join(", ")}. Linea original: ${String(ctx.lineaCruda).slice(0, 600)}. Redeposita como linea NUEVA (nunca editar en sitio) con este formato: ${plantilla}. El destino solo se deduce del buzon; id_tarea, payload y regreso_a jamas se adivinan.`,
+      ts: String(Date.now()),
+    };
+    try { fs.appendFileSync(pB, JSON.stringify(rec) + "\n"); } catch { return false; }
+    devolucionesEmitidas.add(origClave);
+    console.log(`DEVUELVE ${origClave} -> ${BATUTA} (faltantes: ${ctx.faltantes.join(",")})`);
+    return true;
+  }
   function slotLibre() {
     try {
       const r = JSON.parse(fs.readFileSync(pRegistro, "utf8"));
@@ -186,9 +252,28 @@ export function crearEmpujon(opciones) {
         vistos.set(p, prev + 1); continue;
       }
       if (sobre.tipo === "resultado") { vistos.set(p, prev + 1); console.log(`OMITE resultado ${sobre.id_tarea}:${sobre.id_mensaje} (sin despertar)`); continue; }
-      const id = sobre.id_tarea, destino = sobre.destino;
-      const clave = String(sobre.clave_idempotencia || `${sobre.id_tarea}:${sobre.id_mensaje}:${destino}`);
-      if (!id || !destino || hayActa(clave) || !resolvePane(panes, destino)) { vistos.set(p, prev + 1); continue; }
+      const id = sobre.id_tarea;
+      let destino = sobre.destino;
+      let clave = String(sobre.clave_idempotencia || `${sobre.id_tarea}:${sobre.id_mensaje}:${destino}`);
+      // Auto-reparación SOLO de destino (msg32): mecánico, lo dice el propio buzón.
+      // id_tarea/payload/regreso_a JAMÁS se adivinan: sin ellos es devolución.
+      if (id && !destino && resolvePane(panes, f)) {
+        destino = f;
+        clave = String(sobre.clave_idempotencia || `${id}:${sobre.id_mensaje || "m1"}:${destino}`);
+        console.log(`REPARA destino=${destino} (deducido del buzon) ${f}#${prev + 1} id=${id}`);
+      }
+      const faltantes = [];
+      if (!id) faltantes.push("id_tarea");
+      if (!destino) faltantes.push("destino");
+      if (!sobre.payload) faltantes.push("payload");
+      if (destino && !resolvePane(panes, destino)) faltantes.push(`pane-no-resuelto:${destino}`);
+      if (faltantes.length) {
+        vistos.set(p, prev + 1);
+        console.log(`DEVUELVE ${f}#${prev + 1} faltantes=${faltantes.join(",")} (consumida sin empujar)`);
+        emiteDevolucion({ archivo: f, numLinea: prev + 1, sobre, faltantes, lineaCruda: lineas[prev] });
+        continue;
+      }
+      if (hayActa(clave)) { vistos.set(p, prev + 1); console.log(`OMITE duplicado-con-acta ${clave}`); continue; }
       if (!slotLibre()) { console.log(`ESPERA slot ocupado para ${clave}`); return; }
       const pane = resolvePane(panes, destino);
       if (paneOcupado(pane)) { console.log(`ESPERA pane ocupado ${pane} para ${clave}`); return; }
@@ -200,7 +285,7 @@ export function crearEmpujon(opciones) {
       return; // un solo empuje por vuelta
     }
   }
-  return { unaVuelta, pushes, sembrarVistos, get enCurso() { return enCurso; } };
+  return { unaVuelta, pushes, sembrarVistos, lockOk, liberaLockSingleton, get enCurso() { return enCurso; } };
 }
 
 // ---------- Envoltura CLI ----------
@@ -212,7 +297,9 @@ if (esDirecto) {
   const UNA_VEZ = process.argv.includes("--una-vez");
   const SECO = process.argv.includes("--seco");
   const BATUTA_ARG = arg("--batuta", "");
-  const { unaVuelta, sembrarVistos } = crearEmpujon({ casa: CASA, seco: SECO, batuta: BATUTA_ARG || undefined });
+  const { unaVuelta, sembrarVistos, lockOk, liberaLockSingleton } = crearEmpujon({ casa: CASA, seco: SECO, batuta: BATUTA_ARG || undefined });
+  if (!lockOk) process.exit(0); // singleton msg32: el residente ya corre; este no arranca ni toca el cursor
+  process.on("exit", liberaLockSingleton);
   sembrarVistos();
   console.log(`empujón v4 ordenado arrancado: casa=${CASA} seg=${SEG}${BATUTA_ARG ? ` batuta=${BATUTA_ARG}` : ""}${UNA_VEZ ? " una-vuelta" : ""}${SECO ? " SECO" : ""}`);
   unaVuelta();
