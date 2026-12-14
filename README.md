@@ -44,3 +44,5 @@ If you would rather have the whole system already assembled (batuta + panes + pr
 - **Free here:** Block 1 code — Pi extension (hard porter), mailbox, pusher, monitor, panel.
 - **Paid (Agensi skill):** the curated ready-to-run system, installation guidance, support, and updates.
 - **Roadmap (no date promised):** OpenCode adapter — included free for v1 buyers when validated; new buyers will see the updated price then.
+
+¿Quieres ya armado + soporte? Está en Agensi: https://agensi.io/skills/local-pi-agent-team-without-re-read-tolls
