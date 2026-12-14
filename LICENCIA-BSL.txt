@@ -1,0 +1,22 @@
+Business Source License 1.1 (BORRADOR — revisar antes de publicar)
+Swarm Pi — Bloque 1 (pelotón Pi)
+Copyright © 2026 Israel Vargas. Todos los derechos reservados salvo lo otorgado abajo.
+
+El Titular concede a cada persona u organización que obtenga una copia de este
+software una licencia no exclusiva, mundial, no transferible y gratuita para:
+
+  - usar el software en producción propia;
+  - estudiarlo y modificarlo para uso propio;
+  - redistribuirlo sin cambios, con esta licencia y el aviso de autoría intactos.
+
+NO está permitido, hasta el 13-dic-2028 (Fecha de Cambio):
+  - vender, subarrendar o redistribuir el software o trabajos derivados como
+    producto comercial cerrado o servicio competidor;
+  - remover los avisos de autoría, licencia o marca.
+
+En la Fecha de Cambio, esta licencia se convierte automáticamente en Apache
+License 2.0 para esa versión.
+
+Resumen de autoría a preservar en cada archivo: © 2026 Israel Vargas — Swarm Pi.
+El software se entrega «tal cual», sin garantía de ningún tipo; el soporte e
+instalación acompañada se contratan aparte con el Titular.
