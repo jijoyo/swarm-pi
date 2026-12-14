@@ -70,7 +70,6 @@ if [ "$SERVICIOS" = "1" ]; then
     cat > "$HOME/.config/systemd/user/swarm-arranque.service" <<EOF
 [Unit]
 Description=Arranque determinista de la casa swarm
-After=default.target
 
 [Service]
 Type=oneshot
@@ -84,7 +83,6 @@ EOF
     cat > "$HOME/.config/systemd/user/empujon@.service" <<EOF
 [Unit]
 Description=Empujon de la casa %i (mensajero buzon)
-After=swarm-arranque.service
 Wants=swarm-arranque.service
 
 [Service]
