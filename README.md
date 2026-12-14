@@ -9,8 +9,8 @@ Nació en producción real (videos diarios, hardware limitado): entre rotaciones
 ## Requisitos (tú traes el motor)
 - **Pi** instalado (`~/.pi/agent`).
 - **Un motor local en `:8087`** con API de guardar/restaurar KV por slots:
-  - **Strata** (probado en producción aquí).
-  - **llama.cpp** con `--slots --slot-save-path <carpeta>` (adaptador en spike; ver S41 del semillero si se incluye copia).
+  - **Strata** (probado en producción aquí; es el adaptador incluido en esta versión).
+  - **llama.cpp**: adaptador **en spike** (S41) — todavía no incluido; no lo des por sentado hasta que el spike confirme el calce.
   - Sin API de snapshots (Ollama/LM Studio/vLLM): la extensión degrada a frío honesto asentado — funciona como buzón/portero, sin montaje de fotos.
 - `node` en PATH, `tmux`, `systemd --user` (opcional, para arranque/empujón permanentes).
 
