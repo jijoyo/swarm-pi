@@ -4,6 +4,9 @@
 # propios lanzadores (comandos completos con sesión, no resurrect pelón).
 # Uso: bash arranque-casas.sh | SWARM_ARRANQUE_DRY=1 bash arranque-casas.sh
 set -uo pipefail
+# DISPLAY heredado: sin esto, los panes creados por el arranque (systemd, sin pantalla) (2026-12-14).
+export DISPLAY="${DISPLAY:-:1}"
+export XAUTHORITY="${XAUTHORITY:-/run/user/1000/gdm/Xauthority}"
 DRY="${SWARM_ARRANQUE_DRY:-0}"
 BOARD=/home/israel/Documentos/swarm-packs/pack-pi-local/proyecto-experimental-swarm-board-pi
 CONTENIDO="/home/israel/Documentos/creacion de contenido"
