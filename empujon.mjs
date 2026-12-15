@@ -111,7 +111,7 @@ export function crearEmpujon(opciones) {
     try { lineasB = fs.readFileSync(pB, "utf8").split("\n").filter(Boolean); } catch {}
     const vistosB = vistos.get(pB) ?? lineasB.length;
     if (lineasB.length > vistosB) { console.log(`OMITE wake ${clave} (batuta ya tiene pendiente)`); return false; }
-    const rec = { id_tarea: `wake-${metaReg.idTarea}`, id_mensaje: metaReg.idMensaje, origen: "empujon", destino: BATUTA, regreso_a: BATUTA, tipo: "recordatorio", clave_idempotencia: wakeClave, payload: `wake:${clave} — procesa el resultado y deposita el siguiente eslabón del sobre vigente en este mismo turno; si no aplica, asienta por qué no.`, ts: Date.now() };
+    const rec = { id_tarea: `wake-${metaReg.idTarea}`, id_mensaje: metaReg.idMensaje, origen: "empujon", destino: BATUTA, regreso_a: BATUTA, tipo: "recordatorio", clave_idempotencia: wakeClave, payload: `wake:${clave} — procesa el resultado y deposita el siguiente eslabón del sobre vigente en este mismo turno; si no aplica, asienta por qué no. Crea tu acta anticipada en .swarm/actas-en-curso/ al inicio (ESTADO: EN_CURSO) y gírala a LISTO al cerrar.`, ts: Date.now() };
     try { fs.appendFileSync(pB, JSON.stringify(rec) + "\n"); } catch { return false; }
     if (!vistos.has(pB)) vistos.set(pB, lineasB.length); // recién reiniciado: la línea del wake no es backlog, es nueva
     wakesEmitidos.add(clave);
@@ -224,7 +224,7 @@ export function crearEmpujon(opciones) {
       intento: n,
       devuelve_clave: h.claveActa,
       clave_idempotencia: `watchdog:${h.claveActa}:${n}`,
-      payload: `[WATCHDOG-HUERFANA] intento=${n}/2 cadena_abierta_sin_siguiente_eslabon — deposita el siguiente eslabón del sobre vigente en este turno o asienta el motivo. Acta: ${h.claveActa}`,
+      payload: `[WATCHDOG-HUERFANA] intento=${n}/2 cadena_abierta_sin_siguiente_eslabon — deposita el siguiente eslabón del sobre vigente en este turno o asienta el motivo. Acta: ${h.claveActa}. Crea/actualiza tu acta anticipada en .swarm/actas-en-curso/ (ESTADO: EN_CURSO al inicio, LISTO al cerrar).`,
       ts: String(Date.now()),
     };
     try { fs.appendFileSync(pB, JSON.stringify(rec) + "\n"); } catch { return false; }
@@ -233,6 +233,16 @@ export function crearEmpujon(opciones) {
   }
   function hayDepositoValidoPendiente() {
     if (!huerfana) return false;
+    try {
+      const dirActas = path.join(CASA, "actas-en-curso");
+      for (const f of fs.readdirSync(dirActas).filter((x) => x.endsWith(".md"))) {
+        const txt = fs.readFileSync(path.join(dirActas, f), "utf8");
+        const beat = (txt.match(/^BEAT_ID:\s*(\S+)/m) || [])[1];
+        const estados = [...txt.matchAll(/^ESTADO:\s*(\S+)/gm)];
+        const ultimo = estados.length ? estados[estados.length - 1][1] : "";
+        if (beat === huerfana.beatId && ultimo === "LISTO") return true;
+      }
+    } catch {}
     try {
       for (const f of fs.readdirSync(pInbox).filter((x) => x.endsWith(".jsonl"))) {
         if (f === `${BATUTA}.jsonl`) continue;
