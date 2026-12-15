@@ -108,7 +108,7 @@ export function crearEmpujon(opciones) {
     try { lineasB = fs.readFileSync(pB, "utf8").split("\n").filter(Boolean); } catch {}
     const vistosB = vistos.get(pB) ?? lineasB.length;
     if (lineasB.length > vistosB) { console.log(`OMITE wake ${clave} (batuta ya tiene pendiente)`); return false; }
-    const rec = { id_tarea: `wake-${metaReg.idTarea}`, id_mensaje: metaReg.idMensaje, origen: "empujon", destino: BATUTA, regreso_a: BATUTA, tipo: "recordatorio", clave_idempotencia: wakeClave, payload: `wake:${clave}`, ts: Date.now() };
+    const rec = { id_tarea: `wake-${metaReg.idTarea}`, id_mensaje: metaReg.idMensaje, origen: "empujon", destino: BATUTA, regreso_a: BATUTA, tipo: "recordatorio", clave_idempotencia: wakeClave, payload: `wake:${clave} — procesa el resultado y deposita el siguiente eslabón del sobre vigente en este mismo turno; si no aplica, asienta por qué no.`, ts: Date.now() };
     try { fs.appendFileSync(pB, JSON.stringify(rec) + "\n"); } catch { return false; }
     if (!vistos.has(pB)) vistos.set(pB, lineasB.length); // recién reiniciado: la línea del wake no es backlog, es nueva
     wakesEmitidos.add(clave);
