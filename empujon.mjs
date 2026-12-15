@@ -95,8 +95,11 @@ export function crearEmpujon(opciones) {
   // el pane receptor este ocioso y el slot libre (con edad minima de guarda),
   // en vez de quemar el timeout completo de vuelo (240 s) bloqueando la fila.
   const WAKE_LIBERA_MS = opciones.wakeLiberaSinActaMs ?? 20_000;
+  const HUERFANA_MS = opciones.huerfanaMs ?? 180_000; // watchdog msg38: ventana sin deposito (default 3 min)
   const empujadas = new Map(); // clave -> {idTarea, idMensaje} de vuelos que ESTA instancia empujó
   const devolucionesEmitidas = new Set(); // claves ya devueltas por ESTA instancia (anti-loop msg32)
+  let huerfana = null; // watchdog msg38: {beatId, claveActa, desde, intentos, proximoEn} | null
+  let ultimoOmiteDuplicadoTs = 0;
   const wakesEmitidos = new Set();
   function sintetizaWake(clave, metaReg) {
     if (!BATUTA || clave.startsWith("wake:")) return false; // un wake nunca despierta otro wake
@@ -149,14 +152,19 @@ export function crearEmpujon(opciones) {
       // cierre_cadena NO frena: en esta casa la continuación va por wake a la
       // batuta (ella deposita el siguiente al leer el resultado), no solo por
       // forwarding del frente. Cierre real = frenado_por_tope (o acta de la propia batuta, abajo).
-      if (acta.frenado_por_tope === true) { console.log(`OMITE cierre ${clave} (cadena cerrada)`); avanzar(); continue; }
+      if (acta.frenado_por_tope === true) { huerfana = null; console.log(`OMITE cierre ${clave} (cadena cerrada)`); avanzar(); continue; }
       const norm = (x) => path.basename(String(x || "")).replace(/\.jsonl$/, "");
       const deN = norm(acta.de), paraN = norm(acta.para);
       if (deN === BATUTA) { avanzar(); continue; } // acta de la propia batuta: no se multi-despierta
       if (paraN !== BATUTA && paraN !== deN) { avanzar(); continue; } // destino ajeno: anti-eco
+      const meta = { idTarea: acta.id_tarea || clave.split(":")[0], idMensaje: acta.id_mensaje || clave.split(":")[1] || "m1" };
+      // Watchdog msg38: esta acta abre la ventana de vigilancia de su cadena.
+      if (opciones.watchdogHuerfana) {
+        if (/cierre/.test(meta.idTarea)) huerfana = null;
+        else huerfana = { beatId: meta.idTarea, claveActa: clave, desde: Date.now(), intentos: 0, proximoEn: Date.now() + HUERFANA_MS };
+      }
       const wakeClave = `wake:${clave}`;
       if (hayActa(wakeClave) || yaHayWake(path.join(pInbox, `${BATUTA}.jsonl`), wakeClave) || wakesEmitidos.has(clave)) { avanzar(); continue; }
-      const meta = { idTarea: acta.id_tarea || clave.split(":")[0], idMensaje: acta.id_mensaje || clave.split(":")[1] || "m1" };
       if (sintetizaWake(clave, meta)) { avanzar(); continue; }
       return; // batuta con pendiente sin consumir o fallo de append: reintentar la siguiente vuelta sin avanzar
     }
@@ -192,6 +200,78 @@ export function crearEmpujon(opciones) {
     devolucionesEmitidas.add(origClave);
     console.log(`DEVUELVE ${origClave} -> ${BATUTA} (faltantes: ${ctx.faltantes.join(",")})`);
     return true;
+  }
+  // Watchdog cadena huerfana (msg38): si tras un acta no llega deposito valido
+  // en la ventana, despierta a la batuta con marca propia (max 2 intentos) y
+  // escala solo por journal. El mensajero no lee contenido de sobres: solo
+  // metadata (beat_id, timestamps, slot, panes ociosos).
+  function emiteWatchdogWake(h) {
+    if (!BATUTA) return false;
+    const n = h.intentos + 1;
+    const pB = path.join(pInbox, `${BATUTA}.jsonl`);
+    try {
+      const ya = fs.readFileSync(pB, "utf8").split("\n").filter(Boolean).some((l) => { try { const r = JSON.parse(l); return r.devuelve_clave === h.claveActa && r.intento === n; } catch { return false; } });
+      if (ya) { console.log(`WATCHDOG-OMITE ya emitido intento ${n} para ${h.claveActa}`); return false; }
+    } catch {}
+    const rec = {
+      id_tarea: `watchdog-${h.beatId}`,
+      id_mensaje: "m1",
+      origen: "empujon",
+      destino: `${BATUTA}.jsonl`,
+      regreso_a: `${BATUTA}.jsonl`,
+      tipo: "recordatorio",
+      es_watchdog_huerfana: true,
+      intento: n,
+      devuelve_clave: h.claveActa,
+      clave_idempotencia: `watchdog:${h.claveActa}:${n}`,
+      payload: `[WATCHDOG-HUERFANA] intento=${n}/2 cadena_abierta_sin_siguiente_eslabon — deposita el siguiente eslabón del sobre vigente en este turno o asienta el motivo. Acta: ${h.claveActa}`,
+      ts: String(Date.now()),
+    };
+    try { fs.appendFileSync(pB, JSON.stringify(rec) + "\n"); } catch { return false; }
+    console.log(`[WATCHDOG-HUERFANA] intento=${n}/2 ${h.claveActa} -> ${BATUTA}`);
+    return true;
+  }
+  function hayDepositoValidoPendiente() {
+    if (!huerfana) return false;
+    try {
+      for (const f of fs.readdirSync(pInbox).filter((x) => x.endsWith(".jsonl"))) {
+        if (f === `${BATUTA}.jsonl`) continue;
+        const lineas = fs.readFileSync(path.join(pInbox, f), "utf8").split("\n").filter(Boolean);
+        const prev = vistos.get(path.join(pInbox, f)) ?? lineas.length;
+        for (const l of lineas.slice(prev)) {
+          try { const sob = JSON.parse(l); if (sob.id_tarea === huerfana.beatId && sob.payload && sob.tipo !== "resultado" && sob.tipo !== "acta" && sob.tipo !== "recordatorio") return true; } catch {}
+        }
+      }
+    } catch {}
+    return false;
+  }
+  function chequeaHuerfana() {
+    if (!opciones.watchdogHuerfana || !huerfana || enCurso) return;
+    const ahora = Date.now();
+    if (ahora < huerfana.proximoEn) return;
+    if (!slotLibre()) return;
+    const panes0 = leePanes();
+    const dests = [...new Set(Object.values(panes0))];
+    if (dests.length && dests.some((p) => paneOcupado(p))) return;
+    if (ultimoOmiteDuplicadoTs && ultimoOmiteDuplicadoTs >= huerfana.desde) {
+      console.log(`WATCHDOG-CANCELA duplicado omitido reciente (${huerfana.claveActa})`);
+      huerfana = null;
+      return;
+    }
+    if (hayDepositoValidoPendiente()) {
+      console.log(`WATCHDOG-CANCELA deposito valido reciente (${huerfana.beatId})`);
+      huerfana = null;
+      return;
+    }
+    if (huerfana.intentos >= 2) {
+      console.log(`[WATCHDOG-HUERFANA] ESCALADO: cadena abierta sin siguiente eslabon tras 2 intentos. Slot libre, panes ociosos. Requiere wake manual humano. (${huerfana.claveActa})`);
+      huerfana = null;
+      return;
+    }
+    if (emiteWatchdogWake(huerfana)) {
+      huerfana.intentos += 1;
+      huerfana.proximoEn = ahora + HUERFANA_MS;
+    }
   }
   function slotLibre() {
     try {
@@ -233,14 +313,15 @@ export function crearEmpujon(opciones) {
   function unaVuelta() {
     if (enCurso) {
       if (hayActa(enCurso.clave)) { console.log(`LIBERA ${enCurso.clave} (acta puesta)`); enCurso = null; }
-      else if ((enCurso.clave.startsWith("wake:") || enCurso.tipo === "resultado" || enCurso.tipo === "acta") && WAKE_LIBERA_MS > 0 && Date.now() - enCurso.desde >= WAKE_LIBERA_MS && slotLibre() && !paneOcupado(enCurso.pane)) {
-        console.log(`${enCurso.clave.startsWith("wake:") ? "LIBERA-WAKE" : "LIBERA-TEMPRANO"} ${enCurso.clave} (pane ocioso + slot libre tras ${Math.round((Date.now() - enCurso.desde) / 1000)}s; sin acta esperada)`);
+      else if ((enCurso.clave.startsWith("wake:") || enCurso.clave.startsWith("watchdog:") || enCurso.tipo === "resultado" || enCurso.tipo === "acta" || enCurso.tipo === "recordatorio") && WAKE_LIBERA_MS > 0 && Date.now() - enCurso.desde >= WAKE_LIBERA_MS && slotLibre() && !paneOcupado(enCurso.pane)) {
+        console.log(`${enCurso.clave.startsWith("wake:") || enCurso.clave.startsWith("watchdog:") ? "LIBERA-WAKE" : "LIBERA-TEMPRANO"} ${enCurso.clave} (pane ocioso + slot libre tras ${Math.round((Date.now() - enCurso.desde) / 1000)}s; sin acta esperada)`);
         enCurso = null;
       }
       else if (Date.now() - enCurso.desde > VUELO_MAX_MS) { console.log(`LIBERA ${enCurso.clave} (vencido sin acta; queda pendiente registrada)`); enCurso = null; }
       else return; // un solo vuelo a la vez
     }
     if (BATUTA) procesaActasNuevas();
+    chequeaHuerfana();
     const panes = leePanes();
     let archivos = [];
     try { archivos = fs.readdirSync(pInbox).filter((f) => f.endsWith(".jsonl")).sort(); } catch { return; }
@@ -260,6 +341,10 @@ export function crearEmpujon(opciones) {
         vistos.set(p, prev + 1); continue;
       }
       if (sobre.tipo === "resultado") { vistos.set(p, prev + 1); console.log(`OMITE resultado ${sobre.id_tarea}:${sobre.id_mensaje} (sin despertar)`); continue; }
+      if (huerfana && f !== `${BATUTA}.jsonl` && sobre.id_tarea && sobre.tipo !== "acta" && sobre.tipo !== "recordatorio") {
+        if (sobre.id_tarea === huerfana.beatId && sobre.payload) { console.log(`WATCHDOG-CANCELA deposito valido ${sobre.id_tarea} en ${f}`); huerfana = null; }
+        else if (sobre.id_tarea !== huerfana.beatId) { console.log(`WATCHDOG-OMITE deposito beat_id distinto (${sobre.id_tarea} != ${huerfana.beatId}) en ${f}`); }
+      }
       const id = sobre.id_tarea;
       let destino = sobre.destino;
       let clave = String(sobre.clave_idempotencia || `${sobre.id_tarea}:${sobre.id_mensaje}:${destino}`);
@@ -281,7 +366,7 @@ export function crearEmpujon(opciones) {
         emiteDevolucion({ archivo: f, numLinea: prev + 1, sobre, faltantes, lineaCruda: lineas[prev] });
         continue;
       }
-      if (hayActa(clave)) { vistos.set(p, prev + 1); console.log(`OMITE duplicado-con-acta ${clave}`); continue; }
+      if (hayActa(clave)) { vistos.set(p, prev + 1); ultimoOmiteDuplicadoTs = Date.now(); console.log(`OMITE duplicado-con-acta ${clave}`); continue; }
       if (!slotLibre()) { console.log(`ESPERA slot ocupado para ${clave}`); return; }
       const pane = resolvePane(panes, destino);
       if (paneOcupado(pane)) { console.log(`ESPERA pane ocupado ${pane} para ${clave}`); return; }
@@ -305,11 +390,11 @@ if (esDirecto) {
   const UNA_VEZ = process.argv.includes("--una-vez");
   const SECO = process.argv.includes("--seco");
   const BATUTA_ARG = arg("--batuta", "");
-  const { unaVuelta, sembrarVistos, lockOk, liberaLockSingleton } = crearEmpujon({ casa: CASA, seco: SECO, batuta: BATUTA_ARG || undefined });
+  const { unaVuelta, sembrarVistos, lockOk, liberaLockSingleton } = crearEmpujon({ casa: CASA, seco: SECO, batuta: BATUTA_ARG || undefined, watchdogHuerfana: process.argv.includes("--watchdog-huerfana") });
   if (!lockOk) process.exit(0); // singleton msg32: el residente ya corre; este no arranca ni toca el cursor
   process.on("exit", liberaLockSingleton);
   sembrarVistos();
-  console.log(`empujón v4 ordenado arrancado: casa=${CASA} seg=${SEG}${BATUTA_ARG ? ` batuta=${BATUTA_ARG}` : ""}${UNA_VEZ ? " una-vuelta" : ""}${SECO ? " SECO" : ""}`);
+  console.log(`empujón v4 ordenado arrancado: casa=${CASA} seg=${SEG}${BATUTA_ARG ? ` batuta=${BATUTA_ARG}` : ""}${UNA_VEZ ? " una-vuelta" : ""}${SECO ? " SECO" : ""}${process.argv.includes("--watchdog-huerfana") ? " watchdog=ON" : ""}`);
   unaVuelta();
   if (UNA_VEZ) process.exit(0);
   setInterval(unaVuelta, SEG * 1000);

@@ -88,7 +88,7 @@ Wants=swarm-arranque.service
 [Service]
 Type=simple
 EnvironmentFile=-%h/.config/swarm/empujon-%i.env
-ExecStart=$NODE $RUNTIME/empujon.mjs --casa \${CASA} --segundos 3 --batuta \${BATUTA}
+ExecStart=$NODE $RUNTIME/empujon.mjs --casa \${CASA} --segundos 3 --batuta \${BATUTA} --watchdog-huerfana
 Restart=on-failure
 RestartSec=5
 
