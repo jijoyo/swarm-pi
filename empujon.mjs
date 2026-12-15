@@ -91,6 +91,10 @@ export function crearEmpujon(opciones) {
     try { return fs.readFileSync(pBatuta, "utf8").split("\n").filter(Boolean).some((l) => { try { return JSON.parse(l).clave_idempotencia === wakeClave; } catch { return false; } }); } catch { return false; }
   }
   const VUELO_MAX_MS = opciones.vueloMaxMs ?? VUELO_MAX_MS_DEF;
+  // Wake sin acta: el recordatorio no deja acta al consumirse; liberarlo en cuanto
+  // el pane receptor este ocioso y el slot libre (con edad minima de guarda),
+  // en vez de quemar el timeout completo de vuelo (240 s) bloqueando la fila.
+  const WAKE_LIBERA_MS = opciones.wakeLiberaSinActaMs ?? 20_000;
   const empujadas = new Map(); // clave -> {idTarea, idMensaje} de vuelos que ESTA instancia empujó
   const devolucionesEmitidas = new Set(); // claves ya devueltas por ESTA instancia (anti-loop msg32)
   const wakesEmitidos = new Set();
@@ -229,6 +233,10 @@ export function crearEmpujon(opciones) {
   function unaVuelta() {
     if (enCurso) {
       if (hayActa(enCurso.clave)) { console.log(`LIBERA ${enCurso.clave} (acta puesta)`); enCurso = null; }
+      else if (enCurso.clave.startsWith("wake:") && WAKE_LIBERA_MS > 0 && Date.now() - enCurso.desde >= WAKE_LIBERA_MS && slotLibre() && !paneOcupado(enCurso.pane)) {
+        console.log(`LIBERA-WAKE ${enCurso.clave} (pane ocioso + slot libre tras ${Math.round((Date.now() - enCurso.desde) / 1000)}s; recordatorio sin acta)`);
+        enCurso = null;
+      }
       else if (Date.now() - enCurso.desde > VUELO_MAX_MS) { console.log(`LIBERA ${enCurso.clave} (vencido sin acta; queda pendiente registrada)`); enCurso = null; }
       else return; // un solo vuelo a la vez
     }
