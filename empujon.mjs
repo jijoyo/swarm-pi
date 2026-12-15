@@ -233,8 +233,8 @@ export function crearEmpujon(opciones) {
   function unaVuelta() {
     if (enCurso) {
       if (hayActa(enCurso.clave)) { console.log(`LIBERA ${enCurso.clave} (acta puesta)`); enCurso = null; }
-      else if (enCurso.clave.startsWith("wake:") && WAKE_LIBERA_MS > 0 && Date.now() - enCurso.desde >= WAKE_LIBERA_MS && slotLibre() && !paneOcupado(enCurso.pane)) {
-        console.log(`LIBERA-WAKE ${enCurso.clave} (pane ocioso + slot libre tras ${Math.round((Date.now() - enCurso.desde) / 1000)}s; recordatorio sin acta)`);
+      else if ((enCurso.clave.startsWith("wake:") || enCurso.tipo === "resultado" || enCurso.tipo === "acta") && WAKE_LIBERA_MS > 0 && Date.now() - enCurso.desde >= WAKE_LIBERA_MS && slotLibre() && !paneOcupado(enCurso.pane)) {
+        console.log(`${enCurso.clave.startsWith("wake:") ? "LIBERA-WAKE" : "LIBERA-TEMPRANO"} ${enCurso.clave} (pane ocioso + slot libre tras ${Math.round((Date.now() - enCurso.desde) / 1000)}s; sin acta esperada)`);
         enCurso = null;
       }
       else if (Date.now() - enCurso.desde > VUELO_MAX_MS) { console.log(`LIBERA ${enCurso.clave} (vencido sin acta; queda pendiente registrada)`); enCurso = null; }
@@ -287,7 +287,7 @@ export function crearEmpujon(opciones) {
       if (paneOcupado(pane)) { console.log(`ESPERA pane ocupado ${pane} para ${clave}`); return; }
       empuja(pane, id);
       vistos.set(p, prev + 1);
-      enCurso = { clave, pane, desde: Date.now() };
+      enCurso = { clave, pane, desde: Date.now(), tipo: sobre.tipo || "tarea" };
       if (!clave.startsWith("wake:")) empujadas.set(clave, { idTarea: id, idMensaje: sobre.id_mensaje });
       console.log(`VUELA ${clave} -> ${pane}`);
       return; // un solo empuje por vuelta
