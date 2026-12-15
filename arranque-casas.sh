@@ -74,7 +74,7 @@ fi
 repara_contenido(){
   local SD="$HOME/.pi/agent/sessions/--home-israel-Documentos-creacion-de-contenido--"
   local RD="$HOME/.pi/agent/sessions/--home-israel-Documentos-creacion de contenido-roles"
-  local NEW="strata/qwen4-35b-a3b-swift-gsq-rco-iq2_s"
+  local NEW="strata/qwen4-35b-a3b-swift-gsq-rco-iq3_s"
   local idx cmd cwd sess
   while IFS='|' read -r idx cmd cwd; do
     # Titulo por cwd (identidad segura, no por indice): corrige cruces render/ritmo del arranque.
@@ -110,12 +110,63 @@ repara_contenido(){
       [ "$DRY" = "1" ] || { mkdir -p "$(dirname "$sess")"; python3 -c 'import json,sys,uuid,datetime; print(json.dumps({"type":"session","version":3,"id":str(uuid.uuid4()),"timestamp":datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00","Z"),"cwd":sys.argv[1]}))' "$cwd" > "$sess"; }
     fi
     log "contenido pane $idx ($cwd) sin Pi: relanzando con sesion exacta"
-    [ "$DRY" = "1" ] || tmux respawn-pane -k -t "contenido:0.$idx" -c "$cwd" "pi --session \"$sess\" --model $NEW"
+    [ "$DRY" = "1" ] || tmux respawn-pane -k -t "contenido:0.$idx" -c "$cwd" "/home/israel/.local/bin/pi --session \"$sess\" --model $NEW"
   done < <(tmux list-panes -t contenido:0 -F '#{pane_index}|#{pane_current_command}|#{pane_current_path}' 2>/dev/null)
+}
+# Reparacion board (2026-12-15): resurrect deja los panes Pi en bash pelona
+# (el comando guardado es solo "pi" sin sesion) y la seccion board solo fijaba
+# titulos. Si un pane 0.1-0.5 no corre Pi, se relanza con su sesion exacta.
+repara_board(){
+  local SD="$HOME/.pi/agent/sessions/--home-israel-Documentos-swarm-packs-pack-pi-local-proyecto-experimental-swarm-board-pi--"
+  local NEW="strata/qwen4-35b-a3b-swift-gsq-rco-iq3_s"
+  local idx cmd sess
+  while IFS='|' read -r idx cmd; do
+    [ "$cmd" = "pi" ] && continue
+    case "$idx" in
+      1) sess="$SD/2026-12-03T06-40-51-149Z_01a23aa2-65cd-7187-bc89-e840016ab5f2.jsonl";;
+      2) sess="$SD/2026-12-01T17-56-05-639Z_01a232bf-e186-7687-aa72-8c391204255a.jsonl";;
+      3) sess="$SD/2026-12-01T14-22-11-386Z_01a231fc-0bba-7744-93bb-49973d0d2f13.jsonl";;
+      4) sess="$SD/2026-12-01T18-00-23-267Z_01a232c3-cfe3-76d8-b5aa-87ed65ebffdd.jsonl";;
+      5) sess="$SD/2026-11-26T00-30-06-051Z_01a21542-72e3-7095-8a92-5c59ceb07e90.jsonl";;
+      *) sess="";;
+    esac
+    [ -n "$sess" ] || continue
+    if [ ! -f "$sess" ]; then
+      log "board pane $idx: falta sesion, sembrando header en $sess"
+      [ "$DRY" = "1" ] || { mkdir -p "$(dirname "$sess")"; python3 -c 'import json,sys,uuid,datetime; print(json.dumps({"type":"session","version":3,"id":str(uuid.uuid4()),"timestamp":datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00","Z"),"cwd":sys.argv[1]}))' "$BOARD" > "$sess"; }
+    fi
+    log "board pane $idx sin Pi: relanzando con sesion exacta"
+    [ "$DRY" = "1" ] || tmux respawn-pane -k -t "ia-swarm-pi:0.$idx" -c "$BOARD" "/home/israel/.local/bin/pi --session \"$sess\" --model $NEW"
+  done < <(tmux list-panes -t ia-swarm-pi:0 -F '#{pane_index}|#{pane_current_command}' 2>/dev/null)
+}
+# Reparacion OpenCode en montar/agensi (2026-12-15): resurrect deja shells;
+# si el pane no corre opencode, se relanza con su sesion exacta por id.
+repara_opencode_casas(){
+  local pares=(
+    "montar-modelos:0:/home/israel/Documentos/montar-modelos:ses_e511b34efffenCeYGBcG73PPOF"
+    "agensi:0:/home/israel/Documentos/agensi:ses_e3e47e69affeLgwI6FmKCKuoGN"
+    "agensi:1:/home/israel/Documentos/agensi:ses_de6ad2eebffekLnVAPlZUNa0ab"
+    "agensi:2:/home/israel/Documentos/agensi:ses_de6acd9edffecccPXmXsAtY5L3"
+    "agensi:3:/home/israel/Documentos/agensi:ses_de6ac380fffexKMNL8SoNTk3iD"
+  )
+  local par ses idx cwd sid cmd
+  for par in "${pares[@]}"; do
+    IFS=: read -r ses idx cwd sid <<< "$par"
+    cmd=$(tmux display-message -t "$ses:0.$idx" -p '#{pane_current_command}' 2>/dev/null)
+    [ "$cmd" = "opencode" ] && continue
+    log "$ses pane $idx sin OpenCode ($cmd): relanzando sesion exacta $sid"
+    [ "$DRY" = "1" ] || tmux respawn-pane -k -t "$ses:0.$idx" -c "$cwd" "/home/israel/.opencode/bin/opencode --session $sid"
+  done
 }
 if tmux has-session -t contenido 2>/dev/null; then
   if [ "$DRY" = "1" ]; then echo "DRY: verificar/reparar panes Pi de contenido por cwd";
   else repara_contenido; log "contenido verificado: panes Pi reparados si faltaban"; fi
 fi
+if tmux has-session -t ia-swarm-pi 2>/dev/null; then
+  if [ "$DRY" = "1" ]; then echo "DRY: verificar/reparar panes Pi de board por indice";
+  else repara_board; log "board verificado: panes Pi reparados si faltaban"; fi
+fi
+if [ "$DRY" = "1" ]; then echo "DRY: verificar/reparar panes OpenCode de montar/agensi por sesion exacta";
+else repara_opencode_casas; log "montar/agensi verificados: panes OpenCode reparados si faltaban"; fi
 
 log "arranque terminado (DRY=$DRY)"
