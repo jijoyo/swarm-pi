@@ -240,7 +240,7 @@ export function crearEmpujon(opciones) {
         const beat = (txt.match(/^BEAT_ID:\s*(\S+)/m) || [])[1];
         const estados = [...txt.matchAll(/^ESTADO:\s*(\S+)/gm)];
         const ultimo = estados.length ? estados[estados.length - 1][1] : "";
-        if ((beat === huerfana.beatId || beat.startsWith(huerfana.beatId + ":")) && ultimo === "LISTO") return true;
+        if (beat && (beat === huerfana.beatId || beat.startsWith(huerfana.beatId + ":")) && ultimo === "LISTO") return true;
       }
     } catch {}
     try {
