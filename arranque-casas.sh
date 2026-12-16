@@ -143,6 +143,7 @@ repara_board(){
 # si el pane no corre opencode, se relanza con su sesion exacta por id.
 repara_opencode_casas(){
   local pares=(
+    "ia-swarm-pi:0:/home/israel/Documentos/swarm-packs/pack-pi-local/proyecto-experimental-swarm-board-pi:ses_deef2bc63ffeRBCrA6mUir2DoV"
     "montar-modelos:0:/home/israel/Documentos/montar-modelos:ses_e511b34efffenCeYGBcG73PPOF"
     "agensi:0:/home/israel/Documentos/agensi:ses_e3e47e69affeLgwI6FmKCKuoGN"
     "agensi:1:/home/israel/Documentos/agensi:ses_de6ad2eebffekLnVAPlZUNa0ab"
@@ -166,7 +167,7 @@ if tmux has-session -t ia-swarm-pi 2>/dev/null; then
   if [ "$DRY" = "1" ]; then echo "DRY: verificar/reparar panes Pi de board por indice";
   else repara_board; log "board verificado: panes Pi reparados si faltaban"; fi
 fi
-if [ "$DRY" = "1" ]; then echo "DRY: verificar/reparar panes OpenCode de montar/agensi por sesion exacta";
-else repara_opencode_casas; log "montar/agensi verificados: panes OpenCode reparados si faltaban"; fi
+if [ "$DRY" = "1" ]; then echo "DRY: verificar/reparar panes OpenCode de board/montar/agensi por sesion exacta";
+else repara_opencode_casas; log "board/montar/agensi verificados: panes OpenCode reparados si faltaban"; fi
 
 log "arranque terminado (DRY=$DRY)"
