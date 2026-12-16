@@ -361,7 +361,14 @@ export function crearNucleoV4(a: AmbitoV4) {
     const m = /^\/tarea\s+(\S+)/.exec(opts.texto.trim());
     if (m) {
       const id = m[1];
-      const sobre = leeBuzon(ctx.sesionId).find((e) => e.id_tarea === id || e.id_mensaje === id);
+      // Una cadena reusa id_tarea en cada eslabón (m4 render, m5 ritmo, m6 pulido):
+      // el empujón solo teclea /tarea <id_tarea>, así que entre los sobres que casan
+      // se toma el pendiente MAS RECIENTE sin acta (el que el empujón acaba de
+      // empujar; un wake viejo liberado sin acta queda atrás y no se re-toma); si
+      // todos tienen acta, el primero (y el guardián de abajo frena como duplicado).
+      const candidatos = leeBuzon(ctx.sesionId).filter((e) => e.id_tarea === id || e.id_mensaje === id);
+      const claveDe = (e: any) => String(e.clave_idempotencia || `${e.id_tarea}:${e.id_mensaje}:${e.destino}`);
+      const sobre = candidatos.filter((e) => !hayActa(claveDe(e))).pop() || candidatos[0];
       if (!sobre) {
         avisaUnaLinea(`No encontré la tarea ${id} en tu buzón; se queda como la escribiste.`, "warning");
         asiento({ tipo: "tarea", sesion: ctx.sesionId, id, resultado: "no_encontrada" });

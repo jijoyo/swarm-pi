@@ -57,11 +57,11 @@ fija_titulos(){
 }
 if [ "$DRY" = "1" ]; then
   echo "DRY: fijar titulos board 0.1=sombra-relevo-pi 0.2=jefe-tecnico-pi 0.3=orquestador-pi 0.4=coder-pi 0.5=tester-pi"
-  echo "DRY: fijar titulos contenido 0.1=relevo-guion-pi 0.2=auditor-imagen-pi 0.3=render-mux-pi 0.4=guionista-pi 0.5=revisor-guion-pi 0.6=auditor-ritmo-pi"
+  echo "DRY: fijar titulos contenido 0.1=batuta-pi 0.2=auditor-imagen-pi 0.3=render-mux-pi 0.4=guionista-pi 0.5=revisor-guion-pi 0.6=auditor-ritmo-pi"
 else
   for i in 1 2 3 4 5; do
     fija_titulos ia-swarm-pi 0.1:sombra-relevo-pi 0.2:jefe-tecnico-pi 0.3:orquestador-pi 0.4:coder-pi 0.5:tester-pi
-    fija_titulos contenido 0.1:relevo-guion-pi 0.2:auditor-imagen-pi 0.3:render-mux-pi 0.4:guionista-pi 0.5:revisor-guion-pi 0.6:auditor-ritmo-pi
+    fija_titulos contenido 0.1:batuta-pi 0.2:auditor-imagen-pi 0.3:render-mux-pi 0.4:guionista-pi 0.5:revisor-guion-pi 0.6:auditor-ritmo-pi
     sleep 3
   done
   log "titulos de pane fijados (board + contenido)"
@@ -80,7 +80,7 @@ repara_contenido(){
     # Titulo por cwd (identidad segura, no por indice): corrige cruces render/ritmo del arranque.
     titulo=""
     case "$cwd" in
-      "$CONTENIDO/roles/batuta")    titulo="relevo-guion-pi";;
+      "$CONTENIDO/roles/batuta")    titulo="batuta-pi";;
       "$CONTENIDO/roles/guionista") titulo="guionista-pi";;
       "$CONTENIDO/roles/revisor")   titulo="revisor-guion-pi";;
       "$CONTENIDO/roles/render")    titulo="render-mux-pi";;
@@ -92,7 +92,7 @@ repara_contenido(){
     [ "$cmd" = "opencode" ] && continue
     sess=""
     case "$cwd" in
-      "$CONTENIDO/roles/batuta")    sess="$SD/2026-12-08T00-00-00-000Z_auditor-guion.jsonl";;
+      "$CONTENIDO/roles/batuta")    sess="$SD/sesion-batuta.jsonl";;
       "$CONTENIDO/roles/guionista") sess="$RD-guionista--/sesion-guionista.jsonl";;
       "$CONTENIDO/roles/revisor")   sess="$RD-revisor--/sesion-revisor.jsonl";;
       "$CONTENIDO/roles/render")    sess="$RD-render--/sesion-render.jsonl";;
