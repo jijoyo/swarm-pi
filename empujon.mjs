@@ -40,6 +40,7 @@ export function crearEmpujon(opciones) {
   const pRegistro = path.join(CASA, "slot-dueno.json");
   const pCursor = path.join(CASA, "empujon-cursor.json"); // cursor durable de actas procesadas (vía B)
   const pLockEmpujon = path.join(CASA, "empujon.lock"); // singleton por casa (msg32): dos mensajeros, un cursor = corrupción
+  const pEstado = path.join(CASA, "empujon-estado.json"); // A+: estado durable del mensajero (un solo escritor)
   function pidVivoL(pid) { if (!pid || pid <= 0) return false; try { process.kill(pid, 0); return true; } catch { return false; } }
   function tomaLockSingleton() {
     for (let intento = 0; intento < 2; intento++) {
@@ -101,12 +102,39 @@ export function crearEmpujon(opciones) {
   let huerfana = null; // watchdog msg38: {beatId, claveActa, desde, intentos, proximoEn} | null
   let ultimoOmiteDuplicadoTs = 0;
   const wakesEmitidos = new Set();
+  const avisados = new Set(); // A+: claves de aviso ya empujadas (directo o wake), una sola via por vuelo
+  const claveAviso = (idTarea, idMensaje, origen) => `${idTarea}:${idMensaje || "m1"}:${path.basename(String(origen || "")).replace(/\.jsonl$/, "")}`;
+  function persisteEstado() {
+    if (!lockOk) return;
+    try {
+      const data = { v: 1, vistos: Object.fromEntries(vistos), enCurso, huerfana, ultimoOmiteDuplicadoTs, wakesEmitidos: [...wakesEmitidos], devolucionesEmitidas: [...devolucionesEmitidas], empujadas: Object.fromEntries(empujadas), avisados: [...avisados] };
+      fs.writeFileSync(pEstado + ".tmp", JSON.stringify(data) + "\n");
+      fs.renameSync(pEstado + ".tmp", pEstado);
+    } catch {}
+  }
+  function cargaEstado() {
+    try {
+      const d = JSON.parse(fs.readFileSync(pEstado, "utf8"));
+      for (const [k, v] of Object.entries(d.vistos || {})) vistos.set(k, v);
+      enCurso = d.enCurso || null;
+      huerfana = d.huerfana || null;
+      ultimoOmiteDuplicadoTs = d.ultimoOmiteDuplicadoTs || 0;
+      for (const c of d.wakesEmitidos || []) wakesEmitidos.add(c);
+      for (const c of d.devolucionesEmitidas || []) devolucionesEmitidas.add(c);
+      for (const [k, v] of Object.entries(d.empujadas || {})) empujadas.set(k, v);
+      for (const c of d.avisados || []) avisados.add(c);
+      return true;
+    } catch { return false; }
+  }
+  cargaEstado();
   function sintetizaWake(clave, metaReg) {
     if (!BATUTA || clave.startsWith("wake:")) return false; // un wake nunca despierta otro wake
     const wakeClave = `wake:${clave}`;
     if (wakesEmitidos.has(clave) || hayActa(wakeClave)) return false;
     const pB = path.join(pInbox, `${BATUTA}.jsonl`);
     if (yaHayWake(pB, wakeClave)) { wakesEmitidos.add(clave); return false; }
+    const avisoKeyW = claveAviso(metaReg.idTarea, metaReg.idMensaje, metaReg.de);
+    if (avisados.has(avisoKeyW)) { console.log(`OMITE wake aviso-duplicado ${avisoKeyW}`); wakesEmitidos.add(clave); return true; }
     let lineasB = [];
     try { lineasB = fs.readFileSync(pB, "utf8").split("\n").filter(Boolean); } catch {}
     const vistosB = vistos.get(pB) ?? lineasB.length;
@@ -114,7 +142,7 @@ export function crearEmpujon(opciones) {
     const rec = { id_tarea: `wake-${metaReg.idTarea}`, id_mensaje: metaReg.idMensaje, origen: "empujon", destino: BATUTA, regreso_a: BATUTA, tipo: "recordatorio", clave_idempotencia: wakeClave, payload: `wake:${clave} — procesa el resultado y deposita el siguiente eslabón del sobre vigente en este mismo turno; si no aplica, asienta por qué no. Crea tu acta anticipada en .swarm/actas-en-curso/ al inicio (ESTADO: EN_CURSO) y gírala a LISTO al cerrar.`, ts: Date.now() };
     try { fs.appendFileSync(pB, JSON.stringify(rec) + "\n"); } catch { return false; }
     if (!vistos.has(pB)) vistos.set(pB, lineasB.length); // recién reiniciado: la línea del wake no es backlog, es nueva
-    wakesEmitidos.add(clave);
+    wakesEmitidos.add(clave); avisados.add(avisoKeyW);
     console.log(`DESPIERTA ${BATUTA} ${clave} -> wake-${metaReg.idTarea}`);
     return true;
   }
@@ -157,7 +185,7 @@ export function crearEmpujon(opciones) {
       const deN = norm(acta.de), paraN = norm(acta.para);
       if (deN === BATUTA) { avanzar(); continue; } // acta de la propia batuta: no se multi-despierta
       if (paraN !== BATUTA && paraN !== deN) { avanzar(); continue; } // destino ajeno: anti-eco
-      const meta = { idTarea: acta.id_tarea || clave.split(":")[0], idMensaje: acta.id_mensaje || clave.split(":")[1] || "m1" };
+      const meta = { idTarea: acta.id_tarea || clave.split(":")[0], idMensaje: acta.id_mensaje || clave.split(":")[1] || "m1", de: acta.de || "" };
       // Watchdog msg38: esta acta abre la ventana de vigilancia de su cadena.
       if (opciones.watchdogHuerfana) {
         if (/cierre/.test(meta.idTarea)) huerfana = null;
@@ -286,7 +314,9 @@ export function crearEmpujon(opciones) {
   function slotLibre() {
     try {
       const r = JSON.parse(fs.readFileSync(pRegistro, "utf8"));
-      return !r.dueno && r.estado !== "ocupado";
+      if (!r.dueno && r.estado !== "ocupado") return true;
+      if (r.dueno && r.lease_until && r.lease_until < Date.now()) { console.log(`SLOT-VENCIDO libera dueno ${r.dueno} (lease vencido)`); return true; }
+      return false;
     } catch { return true; }
   }
   function paneOcupado(pane) {
@@ -315,12 +345,12 @@ export function crearEmpujon(opciones) {
     try {
       for (const f of fs.readdirSync(pInbox).filter((x) => x.endsWith(".jsonl")).sort()) {
         const pp = path.join(pInbox, f);
-        try { vistos.set(pp, fs.readFileSync(pp, "utf8").split("\n").filter(Boolean).length); } catch {}
+        if (!vistos.has(pp)) { try { vistos.set(pp, fs.readFileSync(pp, "utf8").split("\n").filter(Boolean).length); } catch {} }
       }
     } catch {}
   }
 
-  function unaVuelta() {
+  function unaVueltaImpl() {
     if (enCurso) {
       if (hayActa(enCurso.clave)) { console.log(`LIBERA ${enCurso.clave} (acta puesta)`); enCurso = null; }
       else if ((enCurso.clave.startsWith("wake:") || enCurso.clave.startsWith("watchdog:") || enCurso.tipo === "resultado" || enCurso.tipo === "acta" || enCurso.tipo === "recordatorio") && WAKE_LIBERA_MS > 0 && Date.now() - enCurso.desde >= WAKE_LIBERA_MS && slotLibre() && !paneOcupado(enCurso.pane)) {
@@ -380,6 +410,9 @@ export function crearEmpujon(opciones) {
       if (!slotLibre()) { console.log(`ESPERA slot ocupado para ${clave}`); return; }
       const pane = resolvePane(panes, destino);
       if (paneOcupado(pane)) { console.log(`ESPERA pane ocupado ${pane} para ${clave}`); return; }
+      const avisoKey = claveAviso(id, sobre.id_mensaje, sobre.origen);
+      if (!id.startsWith("watchdog-") && avisados.has(avisoKey)) { vistos.set(p, prev + 1); console.log(`OMITE aviso-duplicado ${avisoKey} (ya avisado por otra via)`); continue; }
+      if (!id.startsWith("watchdog-")) avisados.add(avisoKey);
       empuja(pane, id);
       vistos.set(p, prev + 1);
       enCurso = { clave, pane, desde: Date.now(), tipo: sobre.tipo || "tarea" };
@@ -388,6 +421,7 @@ export function crearEmpujon(opciones) {
       return; // un solo empuje por vuelta
     }
   }
+  function unaVuelta() { try { unaVueltaImpl(); } finally { persisteEstado(); } }
   return { unaVuelta, pushes, sembrarVistos, lockOk, liberaLockSingleton, get enCurso() { return enCurso; } };
 }
 
