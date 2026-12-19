@@ -33,6 +33,11 @@ Idempotente. Respalda tu `settings.json` antes de registrar la extensión. No to
 - **El servidor tmux nacido de systemd no hereda tu PATH ni tu DISPLAY.** Panes nuevos sin `pi` en PATH (error 127) o sin poder leer el portapapeles. Fíjalo en tu `tmux.conf` con `set-environment -g PATH ...` y `set-environment -g DISPLAY ...`, y usa rutas absolutas en los scripts de arranque.
 - **El mensajero no se traga errores en silencio.** Si un sobre llega malformado, el empujón repara solo lo mecánico (el destino, deducido del buzón), jamás adivina el payload, y devuelve el sobre al emisor **una sola vez** con la plantilla correcta. Un candado singleton impide que dos mensajeros compartan el mismo cursor. Y append-only: las correcciones se apendizan como líneas nuevas, nunca editando en sitio (el mensajero lleva índice por conteo de líneas y no relee lo reemplazado).
 
+## Disco y desgaste (léelo antes de instalar)
+- Cada turno guardado reescribe el bin KV de la sesión completo en disco: cientos de MB a varios GB según el largo del contexto. En una casa ocupada eso es carga de escritura continua sobre tu SSD — es el precio del peaje ahorrado. Vigila el espacio libre para bins (uno por sesión, crecen con el contexto; poda los de sesiones muertas) y el desgaste con SMART (`Percentage Used`).
+- Si la luz se corta a mitad de un guardado, ese bin puede quedar incompleto: el siguiente turno relee frío (asentado, sin romperse) y el historial (`.jsonl`) queda intacto.
+- Bins, buzón y estado viven como archivos planos en tu disco; la extensión no sube nada a ningún servidor.
+
 ## Qué NO trae
 - El motor (ni binarios de modelos): es tuyo, se declara como requisito.
 - Soporte garantizado: esto se entrega tal cual; la instalación acompañada se contrata aparte.
@@ -45,7 +50,7 @@ Que nadie con hardware limitado tenga que batallar el peaje entre rotaciones por
 
 The code in this repo is free (BSL) — take it and run it yourself.
 
-If you would rather have the whole system already assembled (batuta + panes + prompts), with installation guidance and support from the author, the curated skill is on Agensi: https://agensi.io/skills/local-pi-agent-team-without-re-read-tolls ($14.99, v1 = Pi only; the OpenCode adapter, when validated, comes as a free update for v1 buyers).
+If you would rather have the whole system already assembled (batuta + panes + prompts), with installation guidance and support from the author, the curated skill is on Agensi: https://agensi.io/skills/local-pi-agent-team-without-re-read-tolls-v1-solo-pi ($14.99, v1 = Pi only; the OpenCode adapter, when validated, comes as a free update for v1 buyers).
 
 ## What's free / what's paid
 
@@ -53,4 +58,4 @@ If you would rather have the whole system already assembled (batuta + panes + pr
 - **Paid (Agensi skill):** the curated ready-to-run system, installation guidance, support, and updates.
 - **Roadmap (no date promised):** OpenCode adapter — included free for v1 buyers when validated; new buyers will see the updated price then.
 
-¿Quieres ya armado + soporte? Está en Agensi: https://agensi.io/skills/local-pi-agent-team-without-re-read-tolls
+¿Quieres ya armado + soporte? Está en Agensi: https://agensi.io/skills/local-pi-agent-team-without-re-read-tolls-v1-solo-pi
